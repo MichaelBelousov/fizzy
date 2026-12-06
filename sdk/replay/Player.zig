@@ -938,6 +938,7 @@ fn takeRealInput(self: *Player) void {
                 if (me.action == .position) continue;
                 if (self.transportTakes(e, me)) continue;
                 if (me.action == .press) self.transport.speed_focus = false;
+                if (self.linkTakes(e, me)) continue;
                 switch (self.state) {
                     .playing => switch (me.action) {
                         // The tape owns the pointer while it plays.
@@ -1099,6 +1100,43 @@ fn transportTakes(self: *Player, e: *dvui.Event, me: dvui.Event.Mouse) bool {
     return true;
 }
 
+/// The anchor of a caption's card when its words hold a web address (`Tape.Caption.link`), by
+/// the caption's index in `Tape.captions`: where a press opens the address (`linkAt`). Whatever
+/// draws the captions marks it.
+pub const link_anchor = "automation.link:{d}";
+
+/// The web address a press at `p` opens: that of a caption showing now whose card `p` is on.
+pub fn linkAt(self: *const Player, p: dvui.Point.Physical) ?[]const u8 {
+    const t = self.tape() orelse return null;
+    const at = self.now();
+    for (t.captions, 0..) |c, i| {
+        if (!c.shownAt(at)) continue;
+        const span = c.link() orelse continue;
+        var buf: [40]u8 = undefined;
+        const tag = std.mem.print(&buf, link_anchor, .{i}) catch continue;
+        const card = dvui.tagGet(tag) orelse continue;
+        if (card.visible and card.rect.contains(p)) return c.text[span.start..span.end];
+    }
+    return null;
+}
+
+/// Whether a real pointer event is on a caption that holds a web address; if so it is handled
+/// here. A press opens the address, and a playing tape pauses while the person goes to look: it
+/// has changed nothing in the app, so the tape plays on from there.
+fn linkTakes(self: *Player, e: *dvui.Event, me: dvui.Event.Mouse) bool {
+    switch (me.action) {
+        .focus, .press, .release => {},
+        .motion, .position, .wheel_x, .wheel_y => return false,
+    }
+    const url = self.linkAt(me.p) orelse return false;
+    if (me.action == .press and me.button.pointer() and self.state != .seeking) {
+        _ = dvui.openURL(.{ .url = url });
+        if (self.state == .playing) self.pause();
+    }
+    e.handle(@src(), dvui.currentWindow().data());
+    return true;
+}
+
 /// The real pointer's cursor, asked for before any widget can (dvui keeps a frame's first request):
 /// a hand over the bar's controls and an arrow over the rest of it, rather than whatever lies under
 /// the bar (a split's resize arrows); an arrow while the tape owns the pointer, rather than
@@ -1107,7 +1145,7 @@ fn claimCursor(self: *Player) void {
     const tr = &self.transport;
     if (tr.scrub != null) return dvui.cursorSet(.hand);
     if (tr.pointer) |p| {
-        if (tr.tab.contains(p) or tr.revert.contains(p)) return dvui.cursorSet(.hand);
+        if (tr.tab.contains(p) or tr.revert.contains(p) or self.linkAt(p) != null) return dvui.cursorSet(.hand);
         if (tr.rest) |d| if (d.contains(p)) return dvui.cursorSet(.hand);
         if (tr.bar) |bar| {
             if (bar.contains(p)) {

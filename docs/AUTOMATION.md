@@ -47,6 +47,8 @@ While a demo plays:
 - **A click, tap, scroll or key pauses it.** A pointer event goes on to do what the person meant;
   the first key is only taken as "stop". Real pointer *motion* is ignored — the tape owns the
   pointer while it plays.
+- **A caption with a web address in it is a link.** A press on the caption opens the address in
+  the browser and pauses the demo; it does nothing to the app, so play carries on with the tape.
 - **Play resumes it.** If the person did anything to the app while it was paused, play carries on
   from there as a new branch (`Player.branched`): the tape does not replay over their work. The
   tape's history up to the interruption stays, and the scrubber or a chapter step rewinds into it
@@ -300,6 +302,11 @@ title card in the middle of the home view instead, for a demo's opening and clos
 
 Captions at home stack with one another; any other caption begins alone — a callout or a title
 card ends the captions still showing, so they close as it opens rather than competing with it.
+
+A caption whose text holds a web address (`http://` or `https://`, `Caption.link`) is a link to
+it, with no markup: the address is drawn as a link, and a person's press anywhere on the caption
+opens it (`Player.linkAt`). The first address in the text is the one. The caption's card is the
+anchor `automation.link:<index>`, by its place in the tape's captions.
 
 A keyframe never arranges the window: the person's places, panes and floats stay as they have
 them, and their documents stay open and showing beside the demo's. A demo that needs the explorer

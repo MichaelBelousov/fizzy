@@ -616,6 +616,7 @@ test "demo: every bundled demo plays to the end through fizzy's stage, a seek la
     try revertClosesWhatTheTourOpened(&app);
     try revertKeepsAMovedFloat(&app);
     try tourOnARearrangedLayout(&app);
+    try aCaptionsLinkPausesTheTape(&app);
     try tourOnAPhone(&app);
 
     // Left loaded for `down`, which quits the way `appQuit` does.
@@ -912,6 +913,57 @@ fn materialDemo() ![]u8 {
     var owned = try s.finish();
     defer owned.deinit();
     return automation.binary.encode(gpa, owned.tape, .{});
+}
+
+/// A demo whose one caption holds a web address, encoded.
+fn linkDemo() ![]u8 {
+    const gpa = std.testing.allocator;
+    var s: automation.Script = .init(gpa, "link", "Link");
+    errdefer s.deinit();
+    try s.keyframe(.{ .root = "demo://link", .files = &.{.{ .path = "notes.md", .text = "# Notes\n" }}, .open = &.{"notes.md"} });
+    s.pause(400);
+    try s.caption("It is listening: open http://localhost:8765 in a browser.", .{ .ms = 6000 });
+    s.pause(6000);
+    var owned = try s.finish();
+    defer owned.deinit();
+    return automation.binary.encode(gpa, owned.tape, .{});
+}
+
+/// A caption that holds a web address is a link to it: a press on the caption is the player's,
+/// which pauses the tape without the person having taken the app over, and plays on when asked.
+fn aCaptionsLinkPausesTheTape(app: *BundledApp) !void {
+    Watchdog.enter("aCaptionsLinkPausesTheTape");
+    const gpa = std.testing.allocator;
+    const editor = app.editor;
+    const p = &editor.demo.player;
+    const tape = try linkDemo();
+    defer gpa.free(tape);
+    try editor.demo.playTape(tape);
+    var frames: usize = 0;
+    var card: dvui.Rect.Physical = .{};
+    while ((p.state != .playing or card.w < 1) and frames < 2_000) : (frames += 1) {
+        _ = try dvui.testing.step(headlessFrame);
+        if (dvui.tagGet("automation.link:0")) |td| card = td.rect;
+    }
+    try std.testing.expectEqual(automation.Player.State.playing, p.state);
+    try std.testing.expectEqualStrings("http://localhost:8765", p.linkAt(card.center()).?);
+    try std.testing.expect(p.linkAt(.{ .x = card.x - 4, .y = card.y - 4 }) == null);
+
+    const cw = dvui.currentWindow();
+    _ = try cw.addEventMouseMotion(.{ .pt = card.center() });
+    _ = try cw.addEventMouseButton(.left, .press);
+    _ = try cw.addEventMouseButton(.left, .release);
+    _ = try dvui.testing.step(headlessFrame);
+    try std.testing.expectEqual(automation.Player.State.paused, p.state);
+    try std.testing.expect(!p.diverged);
+
+    p.play();
+    _ = try dvui.testing.step(headlessFrame);
+    try std.testing.expectEqual(automation.Player.State.playing, p.state);
+
+    p.revert();
+    try dvui.testing.settle(headlessFrame);
+    try std.testing.expect(!editor.demo.active());
 }
 
 /// A demo that drags its second tab onto the editor's right edge, opening a pane beside, encoded.

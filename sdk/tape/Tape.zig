@@ -216,6 +216,31 @@ pub const Caption = struct {
     pub fn shownAt(self: Caption, t: f64) bool {
         return t >= @as(f64, @floatFromInt(self.at)) and t < @as(f64, @floatFromInt(self.at + self.ms));
     }
+
+    /// Bytes `start` up to `end` of `text`.
+    pub const Span = struct { start: usize, end: usize };
+
+    /// Where the web address in `text` is: the first `http://` or `https://` run, up to the
+    /// space after it, less the punctuation of the sentence around it. A caption that holds one
+    /// is a link to it: the overlay draws the address as a link, and a press on the caption opens
+    /// it.
+    pub fn link(self: Caption) ?Span {
+        const text = self.text;
+        var from: usize = 0;
+        while (std.mem.indexOfPos(u8, text, from, "http")) |i| : (from = i + 4) {
+            const scheme: usize = if (std.mem.startsWith(u8, text[i..], "https://"))
+                8
+            else if (std.mem.startsWith(u8, text[i..], "http://"))
+                7
+            else
+                continue;
+            if (i > 0 and std.ascii.isAlphanumeric(text[i - 1])) continue;
+            var end = std.mem.indexOfAnyPos(u8, text, i, &std.ascii.whitespace) orelse text.len;
+            while (end > i + scheme and std.mem.indexOfScalar(u8, ".,;:!?)\"'", text[end - 1]) != null) end -= 1;
+            if (end > i + scheme) return .{ .start = i, .end = end };
+        }
+        return null;
+    }
 };
 
 pub const Chapter = struct {
@@ -683,6 +708,22 @@ test "a caption is a callout when it narrates the pointer, else it stacks at hom
     try testing.expect(!tape.besideAction(.{ .at = 1500, .ms = 1000, .text = "" }));
     try testing.expect(tape.besideAction(.{ .at = 1500, .ms = 1000, .text = "", .near = "pane" }));
     try testing.expect(!tape.besideAction(.{ .at = 500, .ms = 1000, .text = "", .place = .middle }));
+}
+
+test "a caption's link is the web address in its words, without the sentence's punctuation" {
+    const linkOf = struct {
+        fn linkOf(text: []const u8) ?[]const u8 {
+            const span = (Caption{ .at = 0, .ms = 1, .text = text }).link() orelse return null;
+            return text[span.start..span.end];
+        }
+    }.linkOf;
+    try testing.expectEqualStrings("http://localhost:8765", linkOf("Open http://localhost:8765 in a browser.").?);
+    try testing.expectEqualStrings("https://fizzyed.it/app", linkOf("It is at https://fizzyed.it/app.").?);
+    try testing.expectEqualStrings("https://a.example/b?c=d", linkOf("(see https://a.example/b?c=d)").?);
+    // The first one that is an address: not a scheme alone, nor one inside a word.
+    try testing.expectEqualStrings("http://b.example", linkOf("http:// xhttp://a.example http://b.example").?);
+    try testing.expect(linkOf("No address: the http server listens.") == null);
+    try testing.expect(linkOf("") == null);
 }
 
 test "a tape must open on a keyframe, in order, with chords the app can spell" {
