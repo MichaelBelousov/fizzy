@@ -316,7 +316,7 @@ fn drawStack(player: *Player, tape: *const Tape, items: []Stacked, win: dvui.Rec
         if (item.what == .caption) core.anchor.mark(fw.data(), "automation.caption:{d}", .{item.what.caption});
         // Each opens up out of its foot, where it joins the stack.
         switch (item.what) {
-            .caption => |ci| captionCard(tape.captions[ci], item.shown, .{ .x = 0.5, .y = 1 }, w),
+            .caption => |ci| captionCard(tape.captions[ci], ci, item.shown, .{ .x = 0.5, .y = 1 }, w),
             .keys => |oi| keysCard(player, tape.ops[oi], item.shown),
         }
         above += (h + stack_gap) * item.shown.room();
@@ -334,7 +334,7 @@ fn drawTitle(stage: Stage, tape: *const Tape, c: Tape.Caption, index: usize, sho
         .from_gravity_y = 0.5,
     });
     defer fw.deinit();
-    captionCard(c, shown, .{ .x = 0.5, .y = 0.5 }, w);
+    captionCard(c, index, shown, .{ .x = 0.5, .y = 0.5 }, w);
 }
 
 /// A caption that narrates what the pointer does: a callout beside what it is about, where the
@@ -401,17 +401,21 @@ fn drawCallout(player: *Player, tape: *const Tape, c: Tape.Caption, index: usize
     // and so is one whose subject's window is too small to hold it (`windowAround`).
     if (subject == null or in_main) core.screens.markMain(fw.data().id);
     // It opens out of the side nearest what it is beside, as a popover does from its anchor.
-    captionCard(c, shown, o.origin, w);
+    captionCard(c, index, shown, o.origin, w);
 }
 
 /// A caption's card in the floating widget just made, at measure `w`: its glass `shown` of the
-/// way open out of `origin`, then its title and words.
-fn captionCard(c: Tape.Caption, shown: Reveal, origin: dvui.Point, w: f32) void {
+/// way open out of `origin`, then its title and words. A web address in its words
+/// (`Tape.Caption.link`) is drawn as a link, and the card named for the player to open it at a
+/// press (`Player.link_anchor`): the overlay takes no input of its own.
+fn captionCard(c: Tape.Caption, index: usize, shown: Reveal, origin: dvui.Point, w: f32) void {
     var card = dvui.box(@src(), .{ .dir = .vertical }, cardOptions(.{ .x = 18, .y = 12, .w = 18, .h = 14 }).override(.{
         .max_size_content = .{ .w = w - 36, .h = dvui.max_float_safe },
     }));
     defer card.deinit();
     glass(card.data(), origin, shown);
+    const link = c.link();
+    if (link != null) core.anchor.mark(card.data(), Player.link_anchor, .{index});
     const prev_alpha = dvui.alpha(shown.alpha);
     defer dvui.alphaSet(prev_alpha);
     const heading = dvui.Font.theme(.heading);
@@ -439,7 +443,14 @@ fn captionCard(c: Tape.Caption, shown: Reveal, origin: dvui.Point, w: f32) void 
         .color_text = .{ .color = theme().color(.content, .text).opacity(0.86) },
         .min_size_content = .{ .w = fit, .h = 1 },
     });
-    tl.addText(c.text, .{});
+    if (link) |l| {
+        tl.addText(c.text[0..l.start], .{});
+        tl.addText(c.text[l.start..l.end], .{
+            .font = body.withUnderline(.{}),
+            .color_text = .{ .color = theme().color(.highlight, .fill) },
+        });
+        tl.addText(c.text[l.end..], .{});
+    } else tl.addText(c.text, .{});
     tl.deinit();
 }
 

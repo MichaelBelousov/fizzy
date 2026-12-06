@@ -1136,6 +1136,12 @@ fn addEventWinRecursive(self: *SDLBackend, event: *c.SDL_Event, win: *dvui.Windo
         return true;
     }
     if (self.window == target_win) {
+        // dvui presses and scrolls where its pointer last was, and a tape that is playing holds
+        // that at its own pointer (`replay.Input.holdPointer`): it is moved to where the person
+        // has it first.
+        if (self.pressPoint(event.*)) |pt| {
+            if (pt.x != win.mouse_pt.x or pt.y != win.mouse_pt.y) _ = try win.addEventMouseMotion(.{ .pt = pt });
+        }
         _ = try self.addEvent(win, event.*);
         return true;
     }
@@ -2530,6 +2536,28 @@ fn viewportPoint(self: *SDLBackend, vp: *const Viewport) dvui.Point.Physical {
     return .{ .x = p.x, .y = p.y };
 }
 
+/// A point of the main window, physical, from SDL's window coordinates (like natural ones, but
+/// ignoring content scale): read against the picture, where the window stands still on its way
+/// into or out of full screen (`main_picture`).
+fn mainPoint(self: *SDLBackend, x: f32, y: f32) dvui.Point.Physical {
+    const window_w = self.windowSize().w;
+    const scale = if (window_w == 0) 1.0 else (self.pixelSize().w / window_w);
+    const at: viewport_map.Point = if (self.mainPicture()) |p| .{ .x = p.x, .y = p.y } else .{ .x = 0, .y = 0 };
+    return .{ .x = (x - at.x) * scale, .y = (y - at.y) * scale };
+}
+
+/// Where a press, a release or a scroll in the main window is, by the event's own coordinates:
+/// null for any other event, and for a touch's mouse event that is not taken.
+fn pressPoint(self: *SDLBackend, event: c.SDL_Event) ?dvui.Point.Physical {
+    const x, const y, const which = switch (event.type) {
+        c.SDL_EVENT_MOUSE_BUTTON_DOWN, c.SDL_EVENT_MOUSE_BUTTON_UP => .{ event.button.x, event.button.y, event.button.which },
+        c.SDL_EVENT_MOUSE_WHEEL => .{ event.wheel.mouse_x, event.wheel.mouse_y, event.wheel.which },
+        else => return null,
+    };
+    if (which == c.SDL_TOUCH_MOUSEID and !self.touch_mouse_events) return null;
+    return self.mainPoint(x, y);
+}
+
 /// An event from a viewport's window, for the one dvui window: the pointer goes where the window
 /// shows it in the frame, keys go as they are, and a close asked of the window is kept for the
 /// app, which takes the float back in (`Viewport.close_requested`).
@@ -3622,15 +3650,7 @@ pub fn addEvent(self: *SDLBackend, win: *dvui.Window, event: c.SDL_Event) !bool 
             const scale = if (windowW == 0) 1.0 else (self.pixelSize().w / windowW);
 
             if (sdl3) {
-                // Read against the picture, where the window stands still on its way into or out
-                // of full screen (`main_picture`).
-                const at: viewport_map.Point = if (self.mainPicture()) |p| .{ .x = p.x, .y = p.y } else .{ .x = 0, .y = 0 };
-                return try win.addEventMouseMotion(.{
-                    .pt = .{
-                        .x = (event.motion.x - at.x) * scale,
-                        .y = (event.motion.y - at.y) * scale,
-                    },
-                });
+                return try win.addEventMouseMotion(.{ .pt = self.mainPoint(event.motion.x, event.motion.y) });
             } else {
                 return try win.addEventMouseMotion(.{
                     .pt = .{
